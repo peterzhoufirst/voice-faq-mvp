@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>语音客服 MVP（纯 FAQ 版）</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    :root { --bg:#0f172a; --card:#111827; --fg:#e5e7eb; --muted:#94a3b8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --acc:#60a5fa; }
+    html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;}
+    .wrap{max-width:1100px;margin:24px auto;padding:0 16px;}
+    h1{font-size:20px;margin:0 0 8px;}
+    .bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+    button{background:#1f2937;color:#fff;border:1px solid #334155;border-radius:12px;padding:10px 14px;cursor:pointer}
+    button.primary{background:#2563eb;border-color:#1d4ed8}
+    button.stop{background:#dc2626;border-color:#b91c1c}
+    button:disabled{opacity:.5;cursor:not-allowed}
+    .pill{padding:6px 10px;border-radius:999px;border:1px solid #334155;background:#0b1220;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+    .col{background:var(--card);border:1px solid #1f2937;border-radius:14px;min-height:360px;display:flex;flex-direction:column}
+    .col h3{margin:12px 12px 0;font-size:13px;color:var(--muted)}
+    .feed{padding:8px 12px 12px;overflow:auto;flex:1}
+    .msg{padding:8px 10px;border:1px solid #2b3443;border-radius:10px;margin-top:8px;background:#0b1220}
+    .msg .meta{font-size:12px;color:var(--muted)}
+    .msg.user{border-color:#334155}
+    .msg.ai{border-color:#1d4ed8;background:#0b162a}
+    .row{display:flex;gap:8px;align-items:center}
+    .hint{color:var(--muted);font-size:13px;margin-top:8px}
+    .ok{color:var(--ok)} .warn{color:var(--warn)} .err{color:var(--err)} .acc{color:var(--acc)}
+    .footer{margin-top:12px;color:var(--muted);font-size:12px}
+    .inline{display:inline-block}
+    .right{margin-left:auto}
+    audio{width:100%;margin-top:6px}
+    input[type=text]{background:#0b1220;border:1px solid #334155;border-radius:10px;color:#e5e7eb;padding:8px 10px;min-width:240px}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>语音客服 MVP（纯 FAQ 版）</h1>
+
+  <div class="bar">
+    <button id="btnStart" class="primary">开始</button>
+    <button id="btnStop" class="stop" disabled>停止/打断</button>
+    <button id="btnClear">清空</button>
+    <span id="status" class="pill">未连接</span>
+    <span id="latency" class="pill">首音延迟：—</span>
+    <span class="pill">音色：
+      <select id="voiceSel">
+        <option value="alloy">alloy</option>
+        <option value="verse">verse</option>
+        <option value="aria">aria</option>
+        <option value="tenor">tenor</option>
+      </select>
+    </span>
+    <span class="pill">模式：
+      <select id="modeSel">
+        <option value="mini">gpt-realtime-mini（推荐MVP）</option>
+        <option value="full">gpt-realtime</option>
+      </select>
+    </span>
+    <span class="pill">令牌：
+      <button id="btnToken">从 /session 获取</button>
+      或 <input id="tokenBox" type="text" placeholder="粘贴一次性令牌（仅本地调试用）">
+    </span>
+  </div>
+
+  <div class="grid">
+    <div class="col">
+      <h3>你说（用户）</h3>
+      <div id="userFeed" class="feed"></div>
+      <div class="hint">提示：点击“开始”后直接讲话；页面会先显示你的转写与时间戳，再返回 AI 语音与字幕。</div>
+      <audio id="remoteAudio" controls></audio>
+    </div>
+    <div class="col">
+      <h3>AI 说（助手）</h3>
+      <div id="aiFeed" class="feed"></div>
+      <div class="row" style="padding:0 12px 12px;">
+        <button id="btnEscalate">转人工（模拟）</button>
+        <span class="right hint">MVP：当问题不在 FAQ 内，将提示并可转人工</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div>本地 FAQ（示例）会做**最小匹配**：命中则把标准答案推给模型播报；未命中则请模型礼貌澄清或建议转人工。</div>
+  </div>
+</div>
+
+<script>
+/** ======== 1) FAQ：最小可用数据结构（示例；请替换为你的前20条） ======== **/
+const FAQ = [
+  { q: ["退货","退换货","退款","想退货","我要退货"], 
+    a: "您可在下单 7 天内通过 APP 订单页申请退货；包装完好、配件齐全即可。审核通过后会短信通知取件时间。" },
+
+  { q: ["换货","更换","调货","换新的","想换货","我要换货"], 
+    a: "支持换货：请在 APP 订单页选择【申请售后-换货】，填写原因并上传照片（如有）。审核通过后会先寄回原件，仓库验收后即刻为您发出新件。" },
+
+  { q: ["客服电话","人工客服","热线"],
+    a: "客服电话 400-123-4567，服务时间 09:00–18:00（含节假日）。" },
+
+  { q: ["发票","电子发票","增值税发票"],
+    a: "支持电子发票；如需增值税专票，请下单时填写开票信息，订单完成后 24 小时内开具并发送至您的邮箱。" },
+
+  { q: ["发货","几天到","物流","快递"],
+    a: "现货订单通常 24 小时内发出；大部分地区 1–3 天送达，偏远地区 3–5 天。发货后可在 APP 查看物流轨迹。" }
+];
+
+// 简单匹配函数（MVP）：命中度≥1条关键字即判定匹配，按出现频次排序
+function matchFAQ(text) {
+  const t = (text||"").toLowerCase();
+  let hits = [];
+  for (const item of FAQ) {
+    let score = 0; for (const kw of item.q) if (t.includes(kw.toLowerCase())) score++;
+    if (score>0) hits.push({score, a:item.a});
+  }
+  hits.sort((a,b)=>b.score-a.score);
+  return hits.length ? hits[0].a : null;
+}
+
+/** ======== 2) UI 辅助 ======== **/
+const el = (id)=>document.getElementById(id);
+const userFeed = el('userFeed'), aiFeed = el('aiFeed');
+function stamp() {
+  const d = new Date(); const p=n=>String(n).padStart(2,'0');
+  return `${d.getHours()}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function addMsg(feed, role, text) {
+  const div = document.createElement('div');
+  div.className = `msg ${role}`;
+  div.innerHTML = `<div class="meta">${stamp()} · ${role==='user'?'用户':'AI'}</div><div>${text}</div>`;
+  feed.appendChild(div); feed.scrollTop = feed.scrollHeight;
+  return div;
+}
+function setStatus(txt, cls='') { const s=el('status'); s.textContent=txt; s.className='pill '+cls; }
+
+/** ======== 3) Realtime WebRTC 连接（含 DataChannel 事件） ======== **/
+let pc, micStream, dc, startedAt=0, firstAudioAt=0, connected=false;
+
+async function getEphemeralToken() {
+  // 优先向你的后端 /session 取短期令牌；失败时看是否手动粘贴
+  try {
+    const r = await fetch('http://localhost:3000/session');
+    if (!r.ok) throw new Error('no session');
+    const { client_secret } = await r.json();
+    return client_secret;
+  } catch {
+    const manual = el('tokenBox').value.trim();
+    if (!manual) throw new Error('没有令牌：请配置 /session 或粘贴一次性令牌');
+    return manual;
+  }
+}
+
+async function start() {
+  el('btnStart').disabled = true;
+  el('btnStop').disabled = false;
+  setStatus('连接中…','warn');
+  startedAt = performance.now(); firstAudioAt = 0;
+
+  const model = el('modeSel').value === 'mini' ? 'gpt-realtime-mini' : 'gpt-realtime';
+  const voice = el('voiceSel').value;
+  const token = await getEphemeralToken();
+
+  // 1) 获取麦克风
+  micStream = await navigator.mediaDevices.getUserMedia({audio:true});
+  el('remoteAudio').srcObject = null;
+
+  // 2) 建立 PeerConnection
+  pc = new RTCPeerConnection();
+  micStream.getTracks().forEach(t => pc.addTrack(t, micStream));
+
+  pc.ontrack = (e)=>{
+    if (!firstAudioAt) {
+      firstAudioAt = performance.now();
+      el('latency').textContent = '首音延迟：' + Math.round(firstAudioAt - startedAt) + ' ms';
+    }
+    el('remoteAudio').srcObject = e.streams[0];
+    el('remoteAudio').play().catch(()=>{});
+  };
+
+  // 3) DataChannel：用于事件/字幕/指令
+  dc = pc.createDataChannel("oai-events");
+  dc.onopen = ()=>{ connected=true; setStatus('已连接','ok'); };
+  dc.onclose= ()=>{ connected=false; setStatus('已断开','err'); };
+  dc.onmessage = (evt)=>{
+    try{
+      const msg = JSON.parse(evt.data);
+      // 常见事件：transcript.delta / response.output_text.delta / response.completed 等
+      if (msg.type === 'transcript.delta' && msg.role === 'user') {
+        if (!window.__userLine) window.__userLine = addMsg(userFeed,'user','');
+        window.__userLine.lastChild.textContent += msg.delta;
+      } else if (msg.type === 'response.output_text.delta') {
+        if (!window.__aiLine) window.__aiLine = addMsg(aiFeed,'ai','');
+        window.__aiLine.lastChild.textContent += msg.delta;
+      } else if (msg.type === 'response.completed') {
+        window.__aiLine = null;
+      }
+    } catch { /* 非JSON或无关事件忽略 */ }
+  };
+
+  // 4) 生成本地 SDP，并发送到 Realtime 以换取远端 SDP
+  const offer = await pc.createOffer({offerToReceiveAudio:true, offerToReceiveVideo:false});
+  await pc.setLocalDescription(offer);
+
+  const sdpResp = await fetch(`https://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}&voice=${encodeURIComponent(voice)}`, {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${token}`,
+      "Content-Type": "application/sdp"
+    },
+    body: offer.sdp
+  });
+  const answer = { type: "answer", sdp: await sdpResp.text() };
+  await pc.setRemoteDescription(answer);
+
+  // 5) 启动本地备份转写（可选）：若一段时间没等到 DataChannel 字幕，就用 Web Speech API 先把“用户说”显示出来，保证“先用户、后 AI”的体验
+  startLocalASRBackup();
+}
+
+async function stop() {
+  el('btnStart').disabled = false;
+  el('btnStop').disabled = true;
+  stopLocalASRBackup();
+
+  if (dc && dc.readyState === 'open') {
+    // 让模型停止当前发言（打断）
+    try { dc.send(JSON.stringify({ type: "response.cancel" })); } catch {}
+  }
+  if (pc) { pc.close(); pc = null; }
+  if (micStream) { micStream.getTracks().forEach(t=>t.stop()); micStream=null; }
+  connected=false; setStatus('未连接'); el('latency').textContent='首音延迟：—';
+}
+
+function clearAll(){
+  userFeed.innerHTML=''; aiFeed.innerHTML='';
+  window.__userLine=null; window.__aiLine=null;
+}
+
+/** ======== 4) 说话→匹配 FAQ→把“标准答案”推给模型播报 ======== **/
+let lastUserText = "";
+function handleUserUtterance(text) {
+  if (!text || !text.trim()) return;
+  // 左侧先显示（满足“先显示用户，再播AI”）
+  addMsg(userFeed,'user', text.trim());
+
+  // FAQ 匹配
+  const hit = matchFAQ(text.trim());
+
+  // 通过 DataChannel 指令模型说话（若通道可用）；否则仅右侧显示文本
+  const say = hit ? hit : "抱歉，这个问题不在我当前的知识范围内。我可以帮您转接到人工客服处理。";
+  if (dc && dc.readyState === 'open') {
+    // 提示模型口语化 + 简短（系统指令可在服务端会话里设定）
+    const instructions = `用中文简洁口语化回答，先一句话结论，再一句补充，最长12秒。`;
+    try {
+      dc.send(JSON.stringify({ type: "input_text", text: say }));
+      dc.send(JSON.stringify({ type: "response.create", response: { instructions } }));
+    } catch(e){}
+  }
+  // 同步在右栏放一条“预计回答”（若稍后有模型文本事件，会继续增量覆盖）
+  addMsg(aiFeed,'ai', say);
+  lastUserText = text.trim();
+}
+
+/** ======== 5) 本地 ASR 备援（保证“用户先显示”体验） ======== **/
+let recog=null, asrTimer=null;
+function startLocalASRBackup(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return; // 无 ASR 也没关系，DataChannel 事件会回填
+  recog = new SR();
+  recog.lang = 'zh-CN';
+  recog.continuous = true;
+  recog.interimResults = true;
+  let partial = '';
+  recog.onresult = (e)=>{
+    let finalNow = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) finalNow += r[0].transcript;
+      else partial = r[0].transcript;
+    }
+    if (finalNow) {
+      handleUserUtterance(finalNow);
+      partial = '';
+    }
+  };
+  recog.onerror = ()=>{};
+  recog.onend = ()=>{ /* 自动重启，直到 stop 调用 */ if (recog) recog.start(); };
+  recog.start();
+  // 若 10s 内没有 DataChannel 文本事件，则保留本地转写作为“你说”的权威来源
+  asrTimer = setTimeout(()=>{},10000);
+}
+function stopLocalASRBackup(){
+  if (asrTimer) clearTimeout(asrTimer);
+  if (recog){ try{recog.onend=null; recog.stop();}catch{} recog=null; }
+}
+
+/** ======== 6) 事件绑定 ======== **/
+el('btnStart').onclick = start;
+el('btnStop').onclick = stop;
+el('btnClear').onclick = clearAll;
+el('btnEscalate').onclick = ()=> addMsg(aiFeed,'ai','好的，我这就为您转接人工客服，请稍等…（MVP 模拟）');
+el('btnToken').onclick = async ()=>{
+  try { await getEphemeralToken(); addMsg(aiFeed,'ai','/session 可用：已获取短期令牌。'); }
+  catch(e){ addMsg(aiFeed,'ai','未获取到 /session 令牌，请临时粘贴一次性令牌到右侧输入框。'); }
+};
+
+// 页面关闭前清理
+window.addEventListener('beforeunload', stop);
+</script>
+</body>
+</html>
