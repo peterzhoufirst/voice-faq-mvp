@@ -20,10 +20,6 @@ voice-faq-mvp/
 │── index00.html # 初始版本（备份）
 │── index01.html # 改进版本（迭代中）
 │── node_modules/ # npm 依赖
-
-less
-复制代码
-
 ---
 
 ## 🧩 功能概述
@@ -71,9 +67,8 @@ flowchart LR
   RT --> UI
   UI --> FAQ
   WATCH --> RELOAD
+
 🔄 本地运行与端口通信图
-mermaid
-复制代码
 sequenceDiagram
   participant u as 用户（浏览器 localhost:8000）
   participant f as 前端 index.html
@@ -87,7 +82,9 @@ sequenceDiagram
   o-->>f: 返回回答 (TTS+字幕)
   f-->>u: 播放语音回答并显示字幕
   f-->>s: 若命中 FAQ，调用 connectToHuman()
+
 🧰 TODO
+
  支持拼音/近义词匹配（Levenshtein 距离）
 
  FAQ 文件热加载
@@ -99,8 +96,6 @@ sequenceDiagram
  部署 Docker 镜像
 
 🪜 开发与版本管理（Git Flow）
-bash
-复制代码
 # 初始化仓库
 git init
 
@@ -117,6 +112,7 @@ git checkout -b feature/handoff-human
 # 完成阶段后合并
 git checkout main
 git merge feature/voice-ui
+
 📜 版本记录
 版本	日期	说明
 v0.1.0	2025-10	基础语音识别 + FAQ 匹配
@@ -124,16 +120,17 @@ v0.2.0	2025-10	增加 FAQ 热更新
 v0.3.0	2025-10	加入动态波形动画
 v0.4.0	2025-10	多轮未命中时转人工
 v0.5.0	2025-11	优化 UX 与性能
-
 ⚙️ 项目命令速览
-命令	作用说明
-npm start	启动本地 Node.js 服务（server.js）
-npm run serve:web	启动静态网页服务（Python 简易服务器，端口 8000）
-npm run diagram:svg	从 README.md 自动生成架构图（SVG 格式）
-npm run diagram:png	从 README.md 自动生成架构图（PNG 格式）
-npm run diagram:pdf	从 README.md 自动生成架构图（PDF 格式）
-npm run diagram:all	一键生成所有架构图（SVG/PNG/PDF）
-npm run readme:open	在 VS Code 中快速打开 README.md
+| 命令                    | 作用说明                           |
+| --------------------- | ------------------------------ |
+| `npm start`           | 启动本地 Node.js 服务（server.js）     |
+| `npm run serve:web`   | 启动静态网页服务（Python 简易服务器，端口 8000） |
+| `npm run diagram:svg` | 从 README.md 自动生成架构图（SVG 格式）    |
+| `npm run diagram:png` | 从 README.md 自动生成架构图（PNG 格式）    |
+| `npm run diagram:pdf` | 从 README.md 自动生成架构图（PDF 格式）    |
+| `npm run diagram:all` | 一键生成所有架构图（SVG/PNG/PDF）         |
+| `npm run readme:open` | 在 VS Code 中快速打开 README.md      |
 
 🧾 License
+
 MIT License © 2025 Peter Zhou

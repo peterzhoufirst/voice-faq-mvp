@@ -6,7 +6,16 @@
   "main": "server.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node server.js"
+    "start": "node server.js",
+    "serve:web": "python3 -m http.server 8000",
+    "diagram:prep": "mkdir -p docs",
+    "diagram:svg": "npm run diagram:prep && npx @mermaid-js/mermaid-cli -i README.md -o docs/system-overview.svg",
+    "diagram:png": "npm run diagram:prep && npx @mermaid-js/mermaid-cli -i README.md -o docs/system-overview.png",
+    "diagram:pdf": "npm run diagram:prep && npx @mermaid-js/mermaid-cli -i README.md -o docs/system-overview.pdf",
+    "diagram:all": "npm run diagram:svg && npm run diagram:png && npm run diagram:pdf",
+    "readme:open": "code README.md",
+    "docs:open": "open docs || xdg-open docs || start docs",
+    "clean": "rm -rf docs/*.svg docs/*.png docs/*.pdf"
   },
   "keywords": [],
   "author": "",
